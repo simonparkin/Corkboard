@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Corkboard</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#b98d5b">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Corkboard">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -954,10 +960,15 @@ function openItem(item){
 
 // ---------- push notifications ----------
 async function setupMessaging(){
-  const supported = await messagingIsSupported().catch(()=>false);
-  if(!supported) return;
   if(!('serviceWorker' in navigator)) return;
   const swRegistration = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
+
+  // Push messaging (Chrome, Edge, Android) isn't supported everywhere
+  // (notably iOS Safari unless installed as a home-screen app) — but the
+  // service worker above is registered regardless, since that's also
+  // part of what makes the site properly "installable" as an app.
+  const supported = await messagingIsSupported().catch(()=>false);
+  if(!supported) return;
   const messaging = getMessaging(app);
 
   if(Notification.permission === 'default'){
