@@ -166,6 +166,12 @@
     padding:26px 28px;
     box-shadow:0 10px 40px rgba(0,0,0,0.4);
   }
+  /* Phone in landscape (short viewport height rules out desktop windows) —
+     use almost the full width so schedules and PDFs have real room. */
+  @media (orientation: landscape) and (max-height: 500px){
+    .overlay{ padding:8px; }
+    .modal, .modal.wide{ max-width:95vw; width:95vw; max-height:94vh; }
+  }
   .modal h2{font-family:'Work Sans', sans-serif; font-weight:700; font-size:1.5rem; margin:0 0 16px; color:var(--ink);}
   .modal label{display:block; font-size:0.85rem; font-weight:600; margin:14px 0 5px; color:var(--ink-soft);}
   .modal input[type=text], .modal input[type=email], .modal input[type=password], .modal input[type=file]{
@@ -216,9 +222,11 @@
   .radio-option{display:flex; align-items:center; gap:6px; font-weight:500; font-size:0.92rem; color:var(--ink); margin:0;}
   .radio-option input{width:auto;}
 
-  table.sched{width:100%; border-collapse:collapse; margin-top:10px; font-size:0.9rem;}
-  table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:6px 8px; min-width:70px;}
+  table.sched{width:100%; border-collapse:collapse; margin-top:10px; font-size:1rem; font-weight:600;}
+  table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:8px 10px; min-width:70px;}
+  table.sched tbody tr:nth-child(even) td{background:rgba(0,0,0,0.055);}
   table.sched td[contenteditable=true]{background:#fffef8;}
+  table.sched tbody tr:nth-child(even) td[contenteditable=true]{background:#f7f2e4;}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
   #toast{
