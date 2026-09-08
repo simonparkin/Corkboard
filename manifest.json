@@ -1,0 +1,36 @@
+{
+  "name": "Corkboard",
+  "short_name": "Corkboard",
+  "description": "Congregation notice board for notices, letters, and schedules",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#b98d5b",
+  "theme_color": "#b98d5b",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
