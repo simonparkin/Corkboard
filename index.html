@@ -226,6 +226,10 @@
   table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:8px 10px; min-width:70px;}
   table.sched tbody tr:nth-child(even) td{background:rgba(0,0,0,0.055);}
   table.sched td[contenteditable=true]{background:#fffef8;}
+  table.sched tr.next-up td{background:#ffee58 !important;}
+  .sched-opts{margin-top:12px; display:flex; flex-direction:column; gap:6px;}
+  .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
+  .sched-opts input{width:auto;}
   table.sched tbody tr:nth-child(even) td[contenteditable=true]{background:#f7f2e4;}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
@@ -654,6 +658,45 @@ async function parsePdfToTable(file){
   });
 }
 
+
+// ---------- date detection (for "highlight next date") ----------
+const MONTHS = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+function parseDateFromText(text, today){
+  const t = String(text||'');
+  let d=null, m;
+  const mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+  let day, month, year;
+  if((m = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?'+mon+'(?:,?\\s+(\\d{4}))?','i')))){
+    day=+m[1]; month=MONTHS[m[2].toLowerCase()]; year=m[3]?+m[3]:null;
+  }else if((m = t.match(new RegExp('\\b'+mon+'\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?','i')))){
+    month=MONTHS[m[1].toLowerCase()]; day=+m[2]; year=m[3]?+m[3]:null;
+  }else if((m = t.match(/\b(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?\b/))){
+    day=+m[1]; month=+m[2]-1; year=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):null;
+  }else return null;
+  if(day<1||day>31||month<0||month>11) return null;
+  if(year){ d = new Date(year, month, day); }
+  else{
+    d = new Date(today.getFullYear(), month, day);
+    if(d < new Date(today.getTime() - 183*86400000)) d = new Date(today.getFullYear()+1, month, day);
+  }
+  return d;
+}
+function findNextRowIndex(rows){
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let best=-1, bestDate=null;
+  rows.forEach((row, i)=>{
+    for(const cell of row){
+      const d = parseDateFromText(cell, today);
+      if(d && d >= today){
+        if(!bestDate || d < bestDate){ best=i; bestDate=d; }
+        break;
+      }
+    }
+  });
+  return best;
+}
+
 // ---------- schedule editor ----------
 function openScheduleEditor(schedule, existingId){
   const body = $('viewModalBody');
@@ -661,11 +704,14 @@ function openScheduleEditor(schedule, existingId){
   const isAdmin = !!currentUser;
   let cols = schedule.columns.length;
   let rowsData = schedule.rows.map(r=> r.slice());
+  let highlightNext = !!schedule.highlightNext;
+  let reminder = !!schedule.reminder;
 
   function tableHtml(){
     let html = '<table class="sched"><tbody>';
+    const nextIdx = highlightNext ? findNextRowIndex(rowsData) : -1;
     rowsData.forEach((row, ri)=>{
-      html += '<tr>';
+      html += ri===nextIdx ? '<tr class="next-up">' : '<tr>';
       for(let ci=0; ci<cols; ci++){
         const val = row[ci] !== undefined ? row[ci] : '';
         html += `<td contenteditable="${isAdmin}" data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
@@ -682,7 +728,11 @@ function openScheduleEditor(schedule, existingId){
     <label>Title</label>
     <input type="text" id="schedTitleInput" value="${escapeHtml(schedule.title)}" ${isAdmin ? '' : 'disabled'}>
     <div id="schedTableWrap">${tableHtml()}</div>
-    ${isAdmin ? `<div class="sched-tools">
+    ${isAdmin ? `<div class="sched-opts">
+      <label><input type="checkbox" id="hlNextChk" ${highlightNext?'checked':''}> Highlight the next upcoming date in yellow</label>
+      <label><input type="checkbox" id="reminderChk" ${reminder?'checked':''}> Send a reminder notification every Wednesday &amp; Saturday at 7pm</label>
+    </div>
+    <div class="sched-tools">
       <button class="btn-small btn-ghost" id="addRowBtn" style="border-color:var(--ink); color:var(--ink);">+ Row</button>
       <button class="btn-small btn-ghost" id="addColBtn" style="border-color:var(--ink); color:var(--ink);">+ Column</button>
       <button class="btn-small btn-ghost" id="delRowBtn" style="border-color:var(--ink); color:var(--ink);">- Row</button>
@@ -704,6 +754,11 @@ function openScheduleEditor(schedule, existingId){
   }
 
   if(isAdmin){
+    $('hlNextChk').addEventListener('change', e=>{
+      syncFromDom(); highlightNext = e.target.checked;
+      $('schedTableWrap').innerHTML = tableHtml();
+    });
+    $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
     $('addRowBtn').addEventListener('click', ()=>{
       syncFromDom();
       rowsData.push(new Array(cols).fill(''));
@@ -735,6 +790,8 @@ function openScheduleEditor(schedule, existingId){
           title,
           columns: new Array(cols).fill(0).map((_,i)=>'Column ' + (i+1)),
           rowsJson: JSON.stringify(rowsData),
+          highlightNext,
+          reminder,
           updatedAt: serverTimestamp(),
           uploadedByName: getDisplayName()
         });
