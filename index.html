@@ -228,7 +228,11 @@
   table.sched td[contenteditable=true]{background:#fffef8;}
   #schedTableWrap{overflow-x:auto;}
   table.sched td{white-space:pre-wrap; overflow-wrap:anywhere;}
-  table.sched th.hdl{padding:0; height:12px; border:none; background:transparent; position:relative; min-width:0;}
+  table.sched th.hdl, table.sched th.corner{padding:2px 0 4px; border:none; background:transparent; position:relative; min-width:0; text-align:center; white-space:nowrap;}
+  table.sched td.rowctl{border:none; background:transparent !important; padding:0 4px 0 0; min-width:0; width:56px; white-space:nowrap; text-align:right;}
+  .mini{width:24px; height:24px; padding:0; margin:0 1px; border:1px solid var(--ink); border-radius:50%; background:#fffef8; color:var(--ink); font-size:16px; font-weight:700; line-height:1; cursor:pointer; font-family:inherit;}
+  .mini:hover{background:var(--ink); color:#fff;}
+  .mini.del:hover{background:#b3261e; border-color:#b3261e;}
   table.sched th.hdl .grip{position:absolute; right:-6px; top:0; width:12px; height:100%; cursor:col-resize; touch-action:none; z-index:3; background:rgba(0,0,0,0.18); border-radius:3px;}
   table.sched th.hdl .grip:hover{background:rgba(0,0,0,0.4);}
   table.sched tr.next-up td{background:#ffee58 !important;}
@@ -718,17 +722,18 @@ function openScheduleEditor(schedule, existingId){
 
   function tableHtml(){
     const fixed = colWidths && colWidths.length===cols;
-    let html = '<table class="sched"' + (fixed ? ` style="table-layout:fixed; width:${colWidths.reduce((a,b)=>a+b,0)}px"` : '') + '>';
-    if(fixed){ html += '<colgroup>' + colWidths.map(w=>`<col style="width:${w}px">`).join('') + '</colgroup>'; }
+    let html = '<table class="sched"' + (fixed ? ` style="table-layout:fixed; width:${colWidths.reduce((a,b)=>a+b,0) + (isAdmin ? 56 : 0)}px"` : '') + '>';
+    if(fixed){ html += '<colgroup>' + (isAdmin ? '<col style="width:56px">' : '') + colWidths.map(w=>`<col style="width:${w}px">`).join('') + '</colgroup>'; }
     if(isAdmin){
-      html += '<thead><tr>';
-      for(let ci=0; ci<cols; ci++) html += `<th class="hdl"><div class="grip" data-c="${ci}" title="Drag to resize column"></div></th>`;
+      html += '<thead><tr><th class="corner"></th>';
+      for(let ci=0; ci<cols; ci++) html += `<th class="hdl"><button type="button" class="mini del" data-act="col-del" data-c="${ci}" title="Delete this column">&minus;</button><button type="button" class="mini" data-act="col-add" data-c="${ci}" title="Add a column to the right">+</button><div class="grip" data-c="${ci}" title="Drag to resize column"></div></th>`;
       html += '</tr></thead>';
     }
     html += '<tbody>';
     const nextIdx = highlightNext ? findNextRowIndex(rowsData) : -1;
     rowsData.forEach((row, ri)=>{
       html += ri===nextIdx ? '<tr class="next-up">' : '<tr>';
+      if(isAdmin) html += `<td class="rowctl" contenteditable="false"><button type="button" class="mini del" data-act="row-del" data-r="${ri}" title="Delete this row">&minus;</button><button type="button" class="mini" data-act="row-add" data-r="${ri}" title="Add a row below">+</button></td>`;
       for(let ci=0; ci<cols; ci++){
         const val = row[ci] !== undefined ? row[ci] : '';
         html += `<td contenteditable="${isAdmin ? editMode : false}" data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
@@ -749,12 +754,7 @@ function openScheduleEditor(schedule, existingId){
       <label><input type="checkbox" id="hlNextChk" ${highlightNext?'checked':''}> Highlight the next upcoming date in yellow</label>
       <label><input type="checkbox" id="reminderChk" ${reminder?'checked':''}> Send a reminder notification every Wednesday &amp; Saturday at 7pm</label>
     </div>
-    <div class="sched-tools">
-      <button class="btn-small btn-ghost" id="addRowBtn" style="border-color:var(--ink); color:var(--ink);">+ Row</button>
-      <button class="btn-small btn-ghost" id="addColBtn" style="border-color:var(--ink); color:var(--ink);">+ Column</button>
-      <button class="btn-small btn-ghost" id="delRowBtn" style="border-color:var(--ink); color:var(--ink);">- Row</button>
-      <button class="btn-small btn-ghost" id="delColBtn" style="border-color:var(--ink); color:var(--ink);">- Column</button>
-    </div>` : ''}
+` : ''}
     <div class="row">
       ${existingId && isAdmin ? '<button class="btn-danger" id="deleteScheduleBtn">Delete</button>' : ''}
       ${isAdmin ? '<button class="btn-primary" id="saveScheduleBtn">Save</button>' : ''}
@@ -763,7 +763,7 @@ function openScheduleEditor(schedule, existingId){
   document.querySelector('[data-close="viewOverlay"]').addEventListener('click', ()=> closeOverlay('viewOverlay'));
 
   function syncFromDom(){
-    document.querySelectorAll('#schedTableWrap td').forEach(td=>{
+    document.querySelectorAll('#schedTableWrap td[data-r]').forEach(td=>{
       const r = +td.dataset.r, c = +td.dataset.c;
       if(!rowsData[r]) rowsData[r] = [];
       rowsData[r][c] = cellText(td);
@@ -780,7 +780,7 @@ function openScheduleEditor(schedule, existingId){
       const table = $('schedTableWrap').querySelector('table.sched');
       const ci = +grip.dataset.c;
       if(!colWidths){
-        colWidths = Array.from(table.querySelectorAll('thead th')).map(th=> Math.max(50, Math.round(th.getBoundingClientRect().width)));
+        colWidths = Array.from(table.querySelectorAll('thead th.hdl')).map(th=> Math.max(50, Math.round(th.getBoundingClientRect().width)));
         $('schedTableWrap').innerHTML = tableHtml();
         return startDrag(e, ci);
       }
@@ -794,8 +794,8 @@ function openScheduleEditor(schedule, existingId){
       const move = ev=>{
         colWidths[ci] = Math.max(40, Math.round(startW + ev.clientX - startX));
         const table = wrap.querySelector('table.sched');
-        table.style.width = colWidths.reduce((a,b)=>a+b,0) + 'px';
-        table.querySelectorAll('col')[ci].style.width = colWidths[ci] + 'px';
+        table.style.width = (colWidths.reduce((a,b)=>a+b,0) + 56) + 'px';
+        table.querySelectorAll('col')[ci+1].style.width = colWidths[ci] + 'px';
       };
       const up = ()=>{ grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
       grip.addEventListener('pointermove', move);
@@ -807,26 +807,29 @@ function openScheduleEditor(schedule, existingId){
       $('schedTableWrap').innerHTML = tableHtml();
     });
     $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
-    $('addRowBtn').addEventListener('click', ()=>{
+    $('schedTableWrap').addEventListener('click', e=>{
+      const btn = e.target.closest('[data-act]');
+      if(!btn) return;
       syncFromDom();
-      rowsData.push(new Array(cols).fill(''));
-      $('schedTableWrap').innerHTML = tableHtml();
-    });
-    $('addColBtn').addEventListener('click', ()=>{
-      syncFromDom();
-      cols++;
-      if(colWidths) colWidths.push(120);
-      rowsData.forEach(r=> r.push(''));
-      $('schedTableWrap').innerHTML = tableHtml();
-    });
-    $('delRowBtn').addEventListener('click', ()=>{
-      syncFromDom();
-      if(rowsData.length>1) rowsData.pop();
-      $('schedTableWrap').innerHTML = tableHtml();
-    });
-    $('delColBtn').addEventListener('click', ()=>{
-      syncFromDom();
-      if(cols>1){ cols--; if(colWidths) colWidths.pop(); rowsData.forEach(r=> r.pop()); }
+      const act = btn.dataset.act;
+      const r = +btn.dataset.r, c = +btn.dataset.c;
+      if(act==='row-add'){
+        rowsData.splice(r+1, 0, new Array(cols).fill(''));
+      }else if(act==='row-del'){
+        if(rowsData.length<=1){ toast('A schedule needs at least one row.'); return; }
+        if((rowsData[r]||[]).some(v=> String(v).trim()) && !confirm('Delete this row?')) return;
+        rowsData.splice(r, 1);
+      }else if(act==='col-add'){
+        cols++;
+        rowsData.forEach(row=> row.splice(c+1, 0, ''));
+        if(colWidths) colWidths.splice(c+1, 0, 120);
+      }else if(act==='col-del'){
+        if(cols<=1){ toast('A schedule needs at least one column.'); return; }
+        if(rowsData.some(row=> String(row[c]||'').trim()) && !confirm('Delete this column?')) return;
+        cols--;
+        rowsData.forEach(row=> row.splice(c, 1));
+        if(colWidths) colWidths.splice(c, 1);
+      }
       $('schedTableWrap').innerHTML = tableHtml();
     });
     guardedClick($('saveScheduleBtn'), async ()=>{
