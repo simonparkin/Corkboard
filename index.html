@@ -226,6 +226,11 @@
   table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:8px 10px; min-width:70px;}
   table.sched tbody tr:nth-child(even) td{background:rgba(0,0,0,0.055);}
   table.sched td[contenteditable=true]{background:#fffef8;}
+  #schedTableWrap{overflow-x:auto;}
+  table.sched td{white-space:pre-wrap; overflow-wrap:anywhere;}
+  table.sched th.hdl{padding:0; height:12px; border:none; background:transparent; position:relative; min-width:0;}
+  table.sched th.hdl .grip{position:absolute; right:-6px; top:0; width:12px; height:100%; cursor:col-resize; touch-action:none; z-index:3; background:rgba(0,0,0,0.18); border-radius:3px;}
+  table.sched th.hdl .grip:hover{background:rgba(0,0,0,0.4);}
   table.sched tr.next-up td{background:#ffee58 !important;}
   .sched-opts{margin-top:12px; display:flex; flex-direction:column; gap:6px;}
   .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
@@ -706,15 +711,27 @@ function openScheduleEditor(schedule, existingId){
   let rowsData = schedule.rows.map(r=> r.slice());
   let highlightNext = !!schedule.highlightNext;
   let reminder = !!schedule.reminder;
+  let colWidths = Array.isArray(schedule.colWidths) && schedule.colWidths.length===cols ? schedule.colWidths.slice() : null;
+  // "plaintext-only" makes Enter insert a real line break that is saved; fall back to normal editing if unsupported.
+  const editMode = (()=>{ try{ const t=document.createElement('div'); t.contentEditable='plaintext-only'; return t.contentEditable==='plaintext-only' ? 'plaintext-only' : 'true'; }catch(e){ return 'true'; } })();
+  const cellText = td => td.innerText.replace(/\n+$/, "");
 
   function tableHtml(){
-    let html = '<table class="sched"><tbody>';
+    const fixed = colWidths && colWidths.length===cols;
+    let html = '<table class="sched"' + (fixed ? ` style="table-layout:fixed; width:${colWidths.reduce((a,b)=>a+b,0)}px"` : '') + '>';
+    if(fixed){ html += '<colgroup>' + colWidths.map(w=>`<col style="width:${w}px">`).join('') + '</colgroup>'; }
+    if(isAdmin){
+      html += '<thead><tr>';
+      for(let ci=0; ci<cols; ci++) html += `<th class="hdl"><div class="grip" data-c="${ci}" title="Drag to resize column"></div></th>`;
+      html += '</tr></thead>';
+    }
+    html += '<tbody>';
     const nextIdx = highlightNext ? findNextRowIndex(rowsData) : -1;
     rowsData.forEach((row, ri)=>{
       html += ri===nextIdx ? '<tr class="next-up">' : '<tr>';
       for(let ci=0; ci<cols; ci++){
         const val = row[ci] !== undefined ? row[ci] : '';
-        html += `<td contenteditable="${isAdmin}" data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
+        html += `<td contenteditable="${isAdmin ? editMode : false}" data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
       }
       html += '</tr>';
     });
@@ -749,11 +766,42 @@ function openScheduleEditor(schedule, existingId){
     document.querySelectorAll('#schedTableWrap td').forEach(td=>{
       const r = +td.dataset.r, c = +td.dataset.c;
       if(!rowsData[r]) rowsData[r] = [];
-      rowsData[r][c] = td.textContent;
+      rowsData[r][c] = cellText(td);
     });
   }
 
   if(isAdmin){
+    // ---- drag handles to resize columns ----
+    $('schedTableWrap').addEventListener('pointerdown', e=>{
+      const grip = e.target.closest('.grip');
+      if(!grip) return;
+      e.preventDefault();
+      syncFromDom();
+      const table = $('schedTableWrap').querySelector('table.sched');
+      const ci = +grip.dataset.c;
+      if(!colWidths){
+        colWidths = Array.from(table.querySelectorAll('thead th')).map(th=> Math.max(50, Math.round(th.getBoundingClientRect().width)));
+        $('schedTableWrap').innerHTML = tableHtml();
+        return startDrag(e, ci);
+      }
+      startDrag(e, ci);
+    });
+    function startDrag(e, ci){
+      const wrap = $('schedTableWrap');
+      const grip = wrap.querySelector(`.grip[data-c="${ci}"]`);
+      const startX = e.clientX, startW = colWidths[ci];
+      try{ grip.setPointerCapture(e.pointerId); }catch(_){}
+      const move = ev=>{
+        colWidths[ci] = Math.max(40, Math.round(startW + ev.clientX - startX));
+        const table = wrap.querySelector('table.sched');
+        table.style.width = colWidths.reduce((a,b)=>a+b,0) + 'px';
+        table.querySelectorAll('col')[ci].style.width = colWidths[ci] + 'px';
+      };
+      const up = ()=>{ grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+      grip.addEventListener('pointercancel', up);
+    }
     $('hlNextChk').addEventListener('change', e=>{
       syncFromDom(); highlightNext = e.target.checked;
       $('schedTableWrap').innerHTML = tableHtml();
@@ -767,6 +815,7 @@ function openScheduleEditor(schedule, existingId){
     $('addColBtn').addEventListener('click', ()=>{
       syncFromDom();
       cols++;
+      if(colWidths) colWidths.push(120);
       rowsData.forEach(r=> r.push(''));
       $('schedTableWrap').innerHTML = tableHtml();
     });
@@ -777,7 +826,7 @@ function openScheduleEditor(schedule, existingId){
     });
     $('delColBtn').addEventListener('click', ()=>{
       syncFromDom();
-      if(cols>1){ cols--; rowsData.forEach(r=> r.pop()); }
+      if(cols>1){ cols--; if(colWidths) colWidths.pop(); rowsData.forEach(r=> r.pop()); }
       $('schedTableWrap').innerHTML = tableHtml();
     });
     guardedClick($('saveScheduleBtn'), async ()=>{
@@ -792,6 +841,7 @@ function openScheduleEditor(schedule, existingId){
           rowsJson: JSON.stringify(rowsData),
           highlightNext,
           reminder,
+          colWidths: colWidths && colWidths.length===cols ? colWidths : null,
           updatedAt: serverTimestamp(),
           uploadedByName: getDisplayName()
         });
