@@ -226,7 +226,7 @@
 
   table.sched{width:100%; border-collapse:collapse; margin-top:10px; font-size:1rem; font-weight:600;}
   table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:8px 10px; min-width:70px;}
-  table.sched tbody tr:nth-child(even) td{background:rgba(0,0,0,0.055);}
+  table.sched tbody tr.alt td{background:rgba(0,0,0,0.055);}
   table.sched td.ed{background:#fffef8; position:relative; padding-right:28px;}
   table.sched td.ed .cell-txt{min-height:1.3em; outline:none;}
   table.sched td.ed .cell-txt:focus{background:rgba(255,238,88,0.25);}
@@ -244,7 +244,9 @@
   .sched-opts{margin-top:12px; display:flex; flex-direction:column; gap:6px;}
   .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
   .sched-opts input{width:auto;}
-  table.sched tbody tr:nth-child(even) td.ed{background:#f7f2e4;}
+  table.sched tbody tr.alt td.ed{background:#f7f2e4;}
+  table.sched td[rowspan], table.sched td[colspan]{vertical-align:top;}
+  .merge-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 4px; font-size:0.9rem; font-weight:600; color:var(--ink-soft);}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
   #toast{
@@ -695,6 +697,20 @@ function parseDateFromText(text, today){
   }
   return d;
 }
+// Group rows for striping/highlighting: a dated row plus the undated rows beneath it form one group
+// (rotas often use two rows per meeting). Rows above the first date, or all rows if there are no
+// dates, each stand alone.
+function rowGroups(rows){
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const flags = rows.map(row=> row.some(cell=> !!parseDateFromText(cell, today)));
+  const firstDated = flags.indexOf(true);
+  let g = -1;
+  return rows.map((_, i)=>{
+    if(firstDated < 0 || i < firstDated || flags[i]) g++;
+    return g;
+  });
+}
 function findNextRowIndex(rows){
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -725,6 +741,11 @@ function openScheduleEditor(schedule, existingId){
   const editMode = (()=>{ try{ const t=document.createElement('div'); t.contentEditable='plaintext-only'; return t.contentEditable==='plaintext-only' ? 'plaintext-only' : 'true'; }catch(e){ return 'true'; } })();
   const cellText = el => el.innerText.replace(/\n+$/, "");
   const COVER_TICK_RE = /cover\s*needed/i;
+  let merges = Array.isArray(schedule.merges) ? schedule.merges.map(m=>({r:+m.r, c:+m.c, rs:+m.rs||1, cs:+m.cs||1})) : [];
+  let focusCell = null;
+  const mAt = (r,c)=> merges.find(m=> m.r===r && m.c===c);
+  const coveredBy = (r,c)=> merges.find(m=> r>=m.r && r<m.r+m.rs && c>=m.c && c<m.c+m.cs && !(r===m.r && c===m.c));
+  const overlaps = (r,c,h,w)=> merges.some(m=> r<m.r+m.rs && r+h>m.r && c<m.c+m.cs && c+w>m.c);
   let savedNames = {};   // names replaced by "Cover Needed" in this editing session, so unticking can restore them
 
   function tableHtml(){
@@ -738,15 +759,22 @@ function openScheduleEditor(schedule, existingId){
     }
     html += '<tbody>';
     const nextIdx = highlightNext ? findNextRowIndex(rowsData) : -1;
+    const groups = rowGroups(rowsData);
     rowsData.forEach((row, ri)=>{
-      html += ri===nextIdx ? '<tr class="next-up">' : '<tr>';
+      const cls = [];
+      if(groups[ri] % 2 === 1) cls.push('alt');
+      if(nextIdx >= 0 && groups[ri] === groups[nextIdx]) cls.push('next-up');
+      html += cls.length ? `<tr class="${cls.join(' ')}">` : '<tr>';
       if(isAdmin) html += `<td class="rowctl" contenteditable="false"><button type="button" class="mini del" data-act="row-del" data-r="${ri}" title="Delete this row">&minus;</button><button type="button" class="mini" data-act="row-add" data-r="${ri}" title="Add a row below">+</button></td>`;
       for(let ci=0; ci<cols; ci++){
+        if(coveredBy(ri, ci)) continue;
         const val = row[ci] !== undefined ? row[ci] : '';
+        const mg = mAt(ri, ci);
+        const span = mg ? (mg.rs>1 ? ` rowspan="${mg.rs}"` : '') + (mg.cs>1 ? ` colspan="${mg.cs}"` : '') : '';
         if(isAdmin){
-          html += `<td class="ed" data-r="${ri}" data-c="${ci}"><div class="cell-txt" contenteditable="${editMode}">${escapeHtml(val)}</div><input type="checkbox" class="cvr" title="Tick if cover is needed" ${COVER_TICK_RE.test(val) ? 'checked' : ''}></td>`;
+          html += `<td class="ed" data-r="${ri}" data-c="${ci}"${span}><div class="cell-txt" contenteditable="${editMode}">${escapeHtml(val)}</div><input type="checkbox" class="cvr" title="Tick if cover is needed" ${COVER_TICK_RE.test(val) ? 'checked' : ''}></td>`;
         }else{
-          html += `<td data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
+          html += `<td data-r="${ri}" data-c="${ci}"${span}>${escapeHtml(val)}</td>`;
         }
       }
       html += '</tr>';
@@ -760,6 +788,11 @@ function openScheduleEditor(schedule, existingId){
     <h2>${existingId ? 'Edit schedule' : 'New schedule'}</h2>
     <label>Title</label>
     <input type="text" id="schedTitleInput" value="${escapeHtml(schedule.title)}" ${isAdmin ? '' : 'disabled'}>
+    ${isAdmin ? `<div class="merge-bar"><span>Click a cell, then:</span>
+      <button type="button" class="btn-small btn-ghost" data-merge="down" style="border-color:var(--ink); color:var(--ink);">Merge with cell below</button>
+      <button type="button" class="btn-small btn-ghost" data-merge="right" style="border-color:var(--ink); color:var(--ink);">Merge with cell to the right</button>
+      <button type="button" class="btn-small btn-ghost" data-merge="split" style="border-color:var(--ink); color:var(--ink);">Split</button>
+    </div>` : ''}
     <div id="schedTableWrap">${tableHtml()}</div>
     ${isAdmin ? `<div class="sched-opts">
       <label><input type="checkbox" id="hlNextChk" ${highlightNext?'checked':''}> Highlight the next upcoming date in yellow</label>
@@ -819,6 +852,48 @@ function openScheduleEditor(schedule, existingId){
       $('schedTableWrap').innerHTML = tableHtml();
     });
     $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
+    // ---- merge / split cells ----
+    $('schedTableWrap').addEventListener('focusin', e=>{
+      const td = e.target.closest && e.target.closest('td[data-r]');
+      if(td) focusCell = { r:+td.dataset.r, c:+td.dataset.c };
+    });
+    document.querySelector('.merge-bar').addEventListener('click', e=>{
+      const btn = e.target.closest('[data-merge]');
+      if(!btn) return;
+      if(!focusCell || focusCell.r >= rowsData.length || focusCell.c >= cols){ toast('Click inside a cell first.'); return; }
+      syncFromDom();
+      const { r, c } = focusCell;
+      const kind = btn.dataset.merge;
+      let m = mAt(r, c);
+      if(kind === 'split'){
+        if(!m){ toast('That cell is not merged.'); return; }
+        merges = merges.filter(x=> x!==m);
+      }else{
+        const isNew = !m;
+        if(!m) m = { r, c, rs:1, cs:1 };
+        const join = (tr, tc)=>{
+          const extra = String(rowsData[tr][tc] || '').trim();
+          if(extra){ rowsData[r][c] = (String(rowsData[r][c]||'').trim() ? rowsData[r][c] + '\n' : '') + extra; }
+          rowsData[tr][tc] = '';
+        };
+        if(kind === 'down'){
+          const t = m.r + m.rs;
+          if(t >= rowsData.length){ toast('There is no row below.'); return; }
+          if(overlaps(t, m.c, 1, m.cs)){ toast('The cell below is already part of a merged cell.'); return; }
+          for(let k=0; k<m.cs; k++) join(t, m.c + k);
+          m.rs++;
+        }else{
+          const t = m.c + m.cs;
+          if(t >= cols){ toast('There is no column to the right.'); return; }
+          if(overlaps(m.r, t, m.rs, 1)){ toast('The cell to the right is already part of a merged cell.'); return; }
+          for(let k=0; k<m.rs; k++) join(m.r + k, t);
+          m.cs++;
+        }
+        if(isNew) merges.push(m);
+      }
+      savedNames = {};
+      $('schedTableWrap').innerHTML = tableHtml();
+    });
     // ---- "Cover needed" tick box in each cell ----
     $('schedTableWrap').addEventListener('change', e=>{
       const box = e.target.closest('input.cvr');
@@ -852,12 +927,16 @@ function openScheduleEditor(schedule, existingId){
       const act = btn.dataset.act;
       const r = +btn.dataset.r, c = +btn.dataset.c;
       if(act==='row-add'){
+        merges.forEach(m=>{ if(m.r > r) m.r++; else if(r >= m.r && r < m.r+m.rs-1) m.rs++; });
         rowsData.splice(r+1, 0, new Array(cols).fill(''));
       }else if(act==='row-del'){
         if(rowsData.length<=1){ toast('A schedule needs at least one row.'); return; }
         if((rowsData[r]||[]).some(v=> String(v).trim()) && !confirm('Delete this row?')) return;
         rowsData.splice(r, 1);
+        merges.forEach(m=>{ if(m.r > r) m.r--; else if(r >= m.r && r < m.r+m.rs) m.rs--; });
+        merges = merges.filter(m=> m.rs>0 && (m.rs>1 || m.cs>1));
       }else if(act==='col-add'){
+        merges.forEach(m=>{ if(m.c > c) m.c++; else if(c >= m.c && c < m.c+m.cs-1) m.cs++; });
         cols++;
         rowsData.forEach(row=> row.splice(c+1, 0, ''));
         if(colWidths) colWidths.splice(c+1, 0, 120);
@@ -866,6 +945,8 @@ function openScheduleEditor(schedule, existingId){
         if(rowsData.some(row=> String(row[c]||'').trim()) && !confirm('Delete this column?')) return;
         cols--;
         rowsData.forEach(row=> row.splice(c, 1));
+        merges.forEach(m=>{ if(m.c > c) m.c--; else if(c >= m.c && c < m.c+m.cs) m.cs--; });
+        merges = merges.filter(m=> m.cs>0 && (m.rs>1 || m.cs>1));
         if(colWidths) colWidths.splice(c, 1);
       }
       $('schedTableWrap').innerHTML = tableHtml();
@@ -882,6 +963,7 @@ function openScheduleEditor(schedule, existingId){
           rowsJson: JSON.stringify(rowsData),
           highlightNext,
           reminder,
+          merges,
           colWidths: colWidths && colWidths.length===cols ? colWidths : null,
           updatedAt: serverTimestamp(),
           uploadedByName: getDisplayName()
