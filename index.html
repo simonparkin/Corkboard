@@ -245,7 +245,7 @@
   .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
   .sched-opts input{width:auto;}
   table.sched tbody tr.alt td.ed{background:#f7f2e4;}
-  table.sched td[rowspan], table.sched td[colspan]{vertical-align:top;}
+  table.sched td{vertical-align:middle;}
   .merge-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 4px; font-size:0.9rem; font-weight:600; color:var(--ink-soft);}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
@@ -760,9 +760,12 @@ function openScheduleEditor(schedule, existingId){
     html += '<tbody>';
     const nextIdx = highlightNext ? findNextRowIndex(rowsData) : -1;
     const groups = rowGroups(rowsData);
+    // Shading follows the left-most cell: rows it spans (merged) share one shade, and shades always alternate.
+    let sg = -1;
+    const shade = rowsData.map((_, ri)=>{ if(!coveredBy(ri, 0)) sg++; return sg; });
     rowsData.forEach((row, ri)=>{
       const cls = [];
-      if(groups[ri] % 2 === 1) cls.push('alt');
+      if(shade[ri] % 2 === 1) cls.push('alt');
       if(nextIdx >= 0 && groups[ri] === groups[nextIdx]) cls.push('next-up');
       html += cls.length ? `<tr class="${cls.join(' ')}">` : '<tr>';
       if(isAdmin) html += `<td class="rowctl" contenteditable="false"><button type="button" class="mini del" data-act="row-del" data-r="${ri}" title="Delete this row">&minus;</button><button type="button" class="mini" data-act="row-add" data-r="${ri}" title="Add a row below">+</button></td>`;
