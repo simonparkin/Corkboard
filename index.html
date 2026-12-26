@@ -227,7 +227,10 @@
   table.sched{width:100%; border-collapse:collapse; margin-top:10px; font-size:1rem; font-weight:600;}
   table.sched td, table.sched th{border:1px solid var(--paper-edge); padding:8px 10px; min-width:70px;}
   table.sched tbody tr:nth-child(even) td{background:rgba(0,0,0,0.055);}
-  table.sched td[contenteditable=true]{background:#fffef8;}
+  table.sched td.ed{background:#fffef8; position:relative; padding-right:28px;}
+  table.sched td.ed .cell-txt{min-height:1.3em; outline:none;}
+  table.sched td.ed .cell-txt:focus{background:rgba(255,238,88,0.25);}
+  table.sched td.ed input.cvr{position:absolute; top:4px; right:5px; width:16px; height:16px; margin:0; cursor:pointer; accent-color:#b3261e;}
   #schedTableWrap{overflow-x:auto;}
   table.sched td{white-space:pre-wrap; overflow-wrap:anywhere;}
   table.sched th.hdl, table.sched th.corner{padding:2px 0 4px; border:none; background:transparent; position:relative; min-width:0; text-align:center; white-space:nowrap;}
@@ -241,7 +244,7 @@
   .sched-opts{margin-top:12px; display:flex; flex-direction:column; gap:6px;}
   .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
   .sched-opts input{width:auto;}
-  table.sched tbody tr:nth-child(even) td[contenteditable=true]{background:#f7f2e4;}
+  table.sched tbody tr:nth-child(even) td.ed{background:#f7f2e4;}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
   #toast{
@@ -720,7 +723,9 @@ function openScheduleEditor(schedule, existingId){
   let colWidths = Array.isArray(schedule.colWidths) && schedule.colWidths.length===cols ? schedule.colWidths.slice() : null;
   // "plaintext-only" makes Enter insert a real line break that is saved; fall back to normal editing if unsupported.
   const editMode = (()=>{ try{ const t=document.createElement('div'); t.contentEditable='plaintext-only'; return t.contentEditable==='plaintext-only' ? 'plaintext-only' : 'true'; }catch(e){ return 'true'; } })();
-  const cellText = td => td.innerText.replace(/\n+$/, "");
+  const cellText = el => el.innerText.replace(/\n+$/, "");
+  const COVER_TICK_RE = /cover\s*needed/i;
+  let savedNames = {};   // names replaced by "Cover Needed" in this editing session, so unticking can restore them
 
   function tableHtml(){
     const fixed = colWidths && colWidths.length===cols;
@@ -738,7 +743,11 @@ function openScheduleEditor(schedule, existingId){
       if(isAdmin) html += `<td class="rowctl" contenteditable="false"><button type="button" class="mini del" data-act="row-del" data-r="${ri}" title="Delete this row">&minus;</button><button type="button" class="mini" data-act="row-add" data-r="${ri}" title="Add a row below">+</button></td>`;
       for(let ci=0; ci<cols; ci++){
         const val = row[ci] !== undefined ? row[ci] : '';
-        html += `<td contenteditable="${isAdmin ? editMode : false}" data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
+        if(isAdmin){
+          html += `<td class="ed" data-r="${ri}" data-c="${ci}"><div class="cell-txt" contenteditable="${editMode}">${escapeHtml(val)}</div><input type="checkbox" class="cvr" title="Tick if cover is needed" ${COVER_TICK_RE.test(val) ? 'checked' : ''}></td>`;
+        }else{
+          html += `<td data-r="${ri}" data-c="${ci}">${escapeHtml(val)}</td>`;
+        }
       }
       html += '</tr>';
     });
@@ -768,7 +777,8 @@ function openScheduleEditor(schedule, existingId){
     document.querySelectorAll('#schedTableWrap td[data-r]').forEach(td=>{
       const r = +td.dataset.r, c = +td.dataset.c;
       if(!rowsData[r]) rowsData[r] = [];
-      rowsData[r][c] = cellText(td);
+      const t = td.querySelector('.cell-txt');
+      rowsData[r][c] = cellText(t || td);
     });
   }
 
@@ -809,10 +819,36 @@ function openScheduleEditor(schedule, existingId){
       $('schedTableWrap').innerHTML = tableHtml();
     });
     $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
+    // ---- "Cover needed" tick box in each cell ----
+    $('schedTableWrap').addEventListener('change', e=>{
+      const box = e.target.closest('input.cvr');
+      if(!box) return;
+      const td = box.closest('td');
+      const txt = td.querySelector('.cell-txt');
+      const key = td.dataset.r + ',' + td.dataset.c;
+      const current = cellText(txt).trim();
+      if(box.checked){
+        if(current && !COVER_TICK_RE.test(current)){
+          savedNames[key] = current;
+        }
+        txt.textContent = 'Cover Needed';
+      }else{
+        txt.textContent = savedNames[key] || '';
+        delete savedNames[key];
+        txt.focus();
+      }
+    });
+    // Typing the words by hand also ticks the box.
+    $('schedTableWrap').addEventListener('input', e=>{
+      const txt = e.target.closest('.cell-txt');
+      if(!txt) return;
+      txt.closest('td').querySelector('input.cvr').checked = COVER_TICK_RE.test(cellText(txt));
+    });
     $('schedTableWrap').addEventListener('click', e=>{
       const btn = e.target.closest('[data-act]');
       if(!btn) return;
       syncFromDom();
+      savedNames = {};
       const act = btn.dataset.act;
       const r = +btn.dataset.r, c = +btn.dataset.c;
       if(act==='row-add'){
