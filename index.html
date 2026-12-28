@@ -736,6 +736,7 @@ function openScheduleEditor(schedule, existingId){
   let rowsData = schedule.rows.map(r=> r.slice());
   let highlightNext = !!schedule.highlightNext;
   let reminder = !!schedule.reminder;
+  let notifyUpdates = schedule.notifyUpdates !== false;
   let colWidths = Array.isArray(schedule.colWidths) && schedule.colWidths.length===cols ? schedule.colWidths.slice() : null;
   // "plaintext-only" makes Enter insert a real line break that is saved; fall back to normal editing if unsupported.
   const editMode = (()=>{ try{ const t=document.createElement('div'); t.contentEditable='plaintext-only'; return t.contentEditable==='plaintext-only' ? 'plaintext-only' : 'true'; }catch(e){ return 'true'; } })();
@@ -799,6 +800,7 @@ function openScheduleEditor(schedule, existingId){
     <div id="schedTableWrap">${tableHtml()}</div>
     ${isAdmin ? `<div class="sched-opts">
       <label><input type="checkbox" id="hlNextChk" ${highlightNext?'checked':''}> Highlight the next upcoming date in yellow</label>
+      <label><input type="checkbox" id="notifyUpdChk" ${notifyUpdates?'checked':''}> Update notification</label>
       <label><input type="checkbox" id="reminderChk" ${reminder?'checked':''}> Send a reminder notification every Wednesday &amp; Saturday at 7pm</label>
     </div>
 ` : ''}
@@ -855,6 +857,7 @@ function openScheduleEditor(schedule, existingId){
       $('schedTableWrap').innerHTML = tableHtml();
     });
     $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
+    $('notifyUpdChk').addEventListener('change', e=>{ notifyUpdates = e.target.checked; });
     // ---- merge / split cells ----
     $('schedTableWrap').addEventListener('focusin', e=>{
       const td = e.target.closest && e.target.closest('td[data-r]');
@@ -967,6 +970,7 @@ function openScheduleEditor(schedule, existingId){
           highlightNext,
           reminder,
           merges,
+          notifyUpdates,
           colWidths: colWidths && colWidths.length===cols ? colWidths : null,
           updatedAt: serverTimestamp(),
           uploadedByName: getDisplayName()
@@ -1004,6 +1008,7 @@ function openGeneralNoticeEditor(genItem, existingId){
     <input type="text" id="genTitleInput" class="centered-input" value="${escapeHtml(genItem.title || '')}" ${isAdmin ? '' : 'disabled'}>
     <label>Notice text</label>
     <div id="genBodyInput" class="general-notice-body" contenteditable="${isAdmin}">${escapeHtml(genItem.text || '')}</div>
+    ${isAdmin ? `<div class="sched-opts"><label><input type="checkbox" id="genNotifyChk" ${genItem.notifyUpdates !== false ? 'checked' : ''}> Update notification</label></div>` : ''}
     <div class="row">
       ${existingId && isAdmin ? '<button class="btn-danger" id="deleteGeneralBtn">Delete</button>' : ''}
       ${isAdmin ? '<button class="btn-primary" id="saveGeneralBtn">Save</button>' : ''}
@@ -1021,6 +1026,7 @@ function openGeneralNoticeEditor(genItem, existingId){
           type: 'general',
           title,
           text,
+          notifyUpdates: $('genNotifyChk').checked,
           updatedAt: serverTimestamp(),
           uploadedByName: getDisplayName()
         });
@@ -1193,7 +1199,7 @@ function openItem(item){
     const rows = item.rowsJson ? JSON.parse(item.rowsJson) : (item.rows || [['','','']]);
     openScheduleEditor({ ...item, rows }, item.id);
   }else if(item.type === 'general'){
-    openGeneralNoticeEditor({ title: item.title, text: item.text }, item.id);
+    openGeneralNoticeEditor({ title: item.title, text: item.text, notifyUpdates: item.notifyUpdates }, item.id);
   }else{
     openNoticeViewer(item);
   }
