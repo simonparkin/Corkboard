@@ -246,6 +246,7 @@
   .sched-opts input{width:auto;}
   table.sched tbody tr.alt td.ed{background:#f7f2e4;}
   table.sched td{vertical-align:middle;}
+  table.sched td.notice{text-align:center;}
   .merge-bar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 4px; font-size:0.9rem; font-weight:600; color:var(--ink-soft);}
   .sched-tools{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
 
@@ -603,11 +604,11 @@ $('importSubmit').addEventListener('click', async ()=>{
   if(!title || !file){ $('importError').textContent = 'Please add a title and choose a file.'; return; }
   const ext = file.name.split('.').pop().toLowerCase();
   try{
-    let table;
+    let table, merges = [], highlightNext = false;
     if(ext === 'csv'){
       table = await parseCsv(file);
     }else if(ext === 'xlsx' || ext === 'xls'){
-      table = await parseXlsx(file);
+      ({ table, merges, highlightNext } = await parseXlsx(file));
     }else if(ext === 'pdf'){
       table = await parsePdfToTable(file);
     }else{
@@ -617,7 +618,7 @@ $('importSubmit').addEventListener('click', async ()=>{
     closeOverlay('importOverlay');
     $('importTitle').value=''; $('importFile').value='';
     const columns = table[0] ? table[0].map((_,i)=>'Column ' + (i+1)) : ['Column 1'];
-    openScheduleEditor({ title, columns, rows: table }, null);
+    openScheduleEditor({ title, columns, rows: table, merges, highlightNext }, null);
   }catch(e){
     console.error(e);
     $('importError').textContent = 'Could not read that file.';
@@ -636,8 +637,21 @@ async function parseXlsx(file){
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, {type:'array'});
   const sheet = wb.Sheets[wb.SheetNames[0]];
-  const data = XLSX.utils.sheet_to_json(sheet, {header:1, defval:''});
-  return data.filter(r=> r.some(c=> String(c).trim() !== ''));
+  const data = XLSX.utils.sheet_to_json(sheet, {header:1, defval:'', blankrows:true});
+  // Blank rows are dropped, so merged cells are renumbered to match the rows that are kept.
+  const start = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']).s : {r:0, c:0};
+  const newIndex = [];   // newIndex[i] = how many rows are kept before row i
+  const table = [];
+  data.forEach((r, i)=>{ newIndex[i] = table.length; if(r.some(c=> String(c).trim() !== '')) table.push(r); });
+  newIndex[data.length] = table.length;
+  const at = i=> newIndex[Math.max(0, Math.min(i, data.length))];
+  const merges = (sheet['!merges'] || []).map(m=>{
+    const r = at(m.s.r - start.r), c = m.s.c - start.c;
+    return { r, c, rs: at(m.e.r - start.r + 1) - r, cs: m.e.c - m.s.c + 1 };
+  }).filter(m=> m.c >= 0 && m.rs > 0 && (m.rs > 1 || m.cs > 1));
+  // AVA Rota Creator marks its files so "highlight the next upcoming date" starts ticked.
+  const highlightNext = /corkboard-highlight-next/.test((wb.Props && wb.Props.Keywords) || '');
+  return { table, merges, highlightNext };
 }
 
 // Best-effort PDF -> table extraction using pdf.js text positions
@@ -775,10 +789,12 @@ function openScheduleEditor(schedule, existingId){
         const val = row[ci] !== undefined ? row[ci] : '';
         const mg = mAt(ri, ci);
         const span = mg ? (mg.rs>1 ? ` rowspan="${mg.rs}"` : '') + (mg.cs>1 ? ` colspan="${mg.cs}"` : '') : '';
+        // A cell merged across everything after the first column is a notice for that date ("Circuit Assembly"), so centre it.
+        const mid = mg && ci === 1 && cols > 2 && mg.cs === cols - 1 ? ' notice' : '';
         if(isAdmin){
-          html += `<td class="ed" data-r="${ri}" data-c="${ci}"${span}><div class="cell-txt" contenteditable="${editMode}">${escapeHtml(val)}</div><input type="checkbox" class="cvr" title="Tick if cover is needed" ${COVER_TICK_RE.test(val) ? 'checked' : ''}></td>`;
+          html += `<td class="ed${mid}" data-r="${ri}" data-c="${ci}"${span}><div class="cell-txt" contenteditable="${editMode}">${escapeHtml(val)}</div><input type="checkbox" class="cvr" title="Tick if cover is needed" ${COVER_TICK_RE.test(val) ? 'checked' : ''}></td>`;
         }else{
-          html += `<td data-r="${ri}" data-c="${ci}"${span}>${escapeHtml(val)}</td>`;
+          html += `<td${mid ? ' class="notice"' : ''} data-r="${ri}" data-c="${ci}"${span}>${escapeHtml(val)}</td>`;
         }
       }
       html += '</tr>';
