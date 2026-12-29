@@ -283,8 +283,8 @@
   <div class="modal modal-inner">
     <button class="close-x" data-close="loginOverlay">&times;</button>
     <h2>Log in</h2>
-    <label>Your name (shown on things you post)</label>
-    <input type="text" id="loginName" placeholder="e.g. Ryan">
+    <label>Your name</label>
+    <input type="text" id="loginName" placeholder="Shown as 'Updated by' on items you post">
     <label>Password</label>
     <input type="password" id="loginPassword">
     <div class="error-text" id="loginError"></div>
@@ -465,7 +465,7 @@ function renderWho(){
   if(link){
     link.addEventListener('click', (e)=>{
       e.preventDefault();
-      const updated = prompt('Your name (shown on things you post):', getDisplayName());
+      const updated = prompt('Your name:', getDisplayName());
       if(updated !== null && updated.trim()){
         localStorage.setItem('corkboardDisplayName', updated.trim());
         renderWho();
