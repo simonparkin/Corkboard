@@ -244,6 +244,7 @@
   .sched-opts{margin-top:12px; display:flex; flex-direction:column; gap:6px;}
   .sched-opts label{display:flex; align-items:center; gap:8px; font-weight:600; margin:0;}
   .sched-opts input{width:auto;}
+  .sched-opts .opt-row{display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px;}
   table.sched tbody tr.alt td.ed{background:#f7f2e4;}
   table.sched td{vertical-align:middle;}
   table.sched td.notice{text-align:center;}
@@ -392,6 +393,9 @@ import {
   getMessaging, getToken, onMessage, isSupported as messagingIsSupported
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import {
+  getFunctions, httpsCallable
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+import {
   getStorage, ref, uploadBytes, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -410,6 +414,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
+const functions = getFunctions(app, 'europe-west1');
 
 let currentUser = null;
 let pdfResizeHandler = null; // tracks the active resize/rotation listener for the open PDF viewer
@@ -817,7 +822,10 @@ function openScheduleEditor(schedule, existingId){
     ${isAdmin ? `<div class="sched-opts">
       <label><input type="checkbox" id="hlNextChk" ${highlightNext?'checked':''}> Highlight the next upcoming date in yellow</label>
       <label><input type="checkbox" id="notifyUpdChk" ${notifyUpdates?'checked':''}> Update notification</label>
-      <label><input type="checkbox" id="reminderChk" ${reminder?'checked':''}> Send a reminder notification every Wednesday &amp; Saturday at 7pm</label>
+      <div class="opt-row">
+        <label><input type="checkbox" id="reminderChk" ${reminder?'checked':''}> Send a reminder notification every Wednesday &amp; Saturday at 7pm</label>
+        ${existingId ? '<button type="button" class="btn-small btn-ghost" id="resendReminderBtn" style="border-color:var(--ink); color:var(--ink);">Resend reminder</button>' : ''}
+      </div>
     </div>
 ` : ''}
     <div class="row">
@@ -874,6 +882,23 @@ function openScheduleEditor(schedule, existingId){
     });
     $('reminderChk').addEventListener('change', e=>{ reminder = e.target.checked; });
     $('notifyUpdChk').addEventListener('change', e=>{ notifyUpdates = e.target.checked; });
+    if(existingId){
+      $('resendReminderBtn').addEventListener('click', async ()=>{
+        if(!confirm('Send the reminder for this schedule to everyone now?\n\nIt uses the saved version, so save any changes first.')) return;
+        const btn = $('resendReminderBtn');
+        btn.disabled = true; const label = btn.textContent; btn.textContent = 'Sending…';
+        try{
+          const res = await httpsCallable(functions, 'resendReminder')({ itemId: existingId });
+          const n = res.data && res.data.sent;
+          toast(n ? 'Reminder sent to ' + n + (n === 1 ? ' device.' : ' devices.') : 'No devices are registered for notifications.');
+        }catch(e){
+          console.error(e);
+          toast('Could not send the reminder.');
+        }finally{
+          btn.disabled = false; btn.textContent = label;
+        }
+      });
+    }
     // ---- merge / split cells ----
     $('schedTableWrap').addEventListener('focusin', e=>{
       const td = e.target.closest && e.target.closest('td[data-r]');
